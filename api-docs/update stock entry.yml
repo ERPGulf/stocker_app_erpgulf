@@ -44,7 +44,8 @@ docs: |-
   | `date` | No | New date. |
   | `item_code` | No | New item code. |
   | `uom` | No | New UOM. |
-  | `qty` | No | New quantity. |
+  | `qty` | No | New quantity. `difference_qty` / `difference_status` are recalculated on save. |
+  | `difference_justification` | No | Reason for the difference between physical and system qty. |
 
   ### Success response — `200`
   ```json
@@ -58,7 +59,12 @@ docs: |-
       "date": "2026-06-01",
       "item_code": "ITEM-00351",
       "uom": "Nos",
-      "qty": 1
+      "qty": 1,
+      "system_qty": 12.0,
+      "last_physical_count_date": "2026-05-20 10:15:00",
+      "difference_qty": -11.0,
+      "difference_status": "Shortage",
+      "difference_justification": null
     }
   }
   ```

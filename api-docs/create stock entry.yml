@@ -21,6 +21,8 @@ http:
         value: "10"
       - name: employee
         value: ""
+      - name: difference_justification
+        value: ""
   auth:
     type: bearer
     token: "{token}"
@@ -71,6 +73,13 @@ docs: |
   | `branch` | No | Cost center, used as `set_warehouse`/`cost_center` on the reconciliation. |
   | `barcode` | No | Barcode scanned for this entry. |
   | `shelf` | No | Shelf location. |
+  | `difference_justification` | No | Reason for the difference between physical and system qty (e.g. damaged, misplaced). |
+
+  ### Calculated fields
+  Set automatically when the entry is saved (they are not parameters):
+  - `difference_qty` = Physical Qty (in stock UOM) − `system_qty`. **Negative = shortage, positive = excess.**
+  - `difference_status` = `Shortage`, `Excess` or `Match`.
+  - `last_physical_count_date` = date of the previous count of the same item in the same warehouse (`null` if this is the first count).
 
   ### Success response — `200`
   ```json
@@ -87,6 +96,12 @@ docs: |
       "date": "2026-06-01",
       "employee": "HR-EMP-00002",
       "branch": null,
+      "system_qty": 12.0,
+      "valuation_rate": 10.0,
+      "last_physical_count_date": "2026-05-20 10:15:00",
+      "difference_qty": -2.0,
+      "difference_status": "Shortage",
+      "difference_justification": "2 pcs damaged",
       "stock_reconciliation": 1
     }
   }

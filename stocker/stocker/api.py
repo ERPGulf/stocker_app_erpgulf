@@ -129,7 +129,7 @@ def get_items(item_code=None, uom=None, barcode=None, warehouse=None):
 
 
 @frappe.whitelist(allow_guest=True)
-def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch=None, barcode=None, shelf=None):
+def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch=None, barcode=None, shelf=None, difference_justification=None):
     try:
         date_only = getdate(date_time)
         time_only = date_time.split(" ")[1] if " " in date_time else "00:00:00"
@@ -171,6 +171,9 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
         if not bin_val_rate:
             bin_val_rate = frappe.db.get_value("Item", item_code, "last_purchase_rate")
 
+        if not bin_val_rate:
+            bin_val_rate = frappe.db.get_value("Item", item_code, "valuation_rate")
+
         uom1, qty1 = normalize_to_default_uom(item_code, uom, qty)
 
         setting_doc = frappe.get_doc("Stocker Stock Setting")
@@ -202,7 +205,9 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
             "uom": uom,
             "qty": qty,
             "system_qty": system_qty,
-            "employee": employee
+            "valuation_rate": flt(bin_val_rate),
+            "employee": employee,
+            "difference_justification": difference_justification
         })
         doc.insert(ignore_permissions=True)
         frappe.db.commit()
@@ -261,10 +266,16 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
             "date": doc.date,
             "employee": doc.employee,
             "branch": doc.branch,
+            "system_qty": doc.system_qty,
+            "valuation_rate": doc.valuation_rate,
+            "last_physical_count_date": doc.last_physical_count_date,
+            "difference_qty": doc.difference_qty,
+            "difference_status": doc.difference_status,
+            "difference_justification": doc.difference_justification,
             "stock_reconciliation": 1 if (live_reconciliation == 1 and bin_val_rate) else 0
         }
         return Response(
-            json.dumps({"data": data}),
+            json.dumps({"data": data}, default=str),
             status=200,
             mimetype="application/json"
         )
@@ -311,7 +322,12 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
                 "shelf",
                 "uom",
                 "qty",
-                "date"
+                "date",
+                "system_qty",
+                "last_physical_count_date",
+                "difference_qty",
+                "difference_status",
+                "difference_justification"
             ],
             order_by="date desc"
         )
@@ -334,7 +350,7 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
 
 
 @frappe.whitelist(allow_guest=True)
-def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=None, item_code=None, uom=None, qty=None):
+def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=None, item_code=None, uom=None, qty=None, difference_justification=None):
     """
     Updates a Warehouse Stock Log entry by entry_id.
     """
@@ -354,6 +370,8 @@ def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=
             doc.uom = uom
         if qty is not None:
             doc.qty = qty
+        if difference_justification is not None:
+            doc.difference_justification = difference_justification
 
         doc.save(ignore_permissions=True)
         frappe.db.commit()
@@ -367,7 +385,12 @@ def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=
             "date": doc.date,
             "item_code": doc.item_code,
             "uom": doc.uom,
-            "qty": int(doc.qty)
+            "qty": int(doc.qty),
+            "system_qty": doc.system_qty,
+            "last_physical_count_date": doc.last_physical_count_date,
+            "difference_qty": doc.difference_qty,
+            "difference_status": doc.difference_status,
+            "difference_justification": doc.difference_justification
         }
         return Response(
             json.dumps({"data": data}, default=str),
@@ -831,20 +854,57 @@ def list_items_search(item=None, limit=None, offset=0):
         or_filters = {}
 
         if item:
+            # Search by item code, item name, or barcode
+            or_filters = [
+                ["Item", "name", "like", f"%{item}%"],
+                ["Item", "item_name", "like", f"%{item}%"],
+            ]
 
-            or_filters = {
-                "name": ["like", f"%{item}%"],
-                "item_name": ["like", f"%{item}%"]
-            }
+            barcode_items = frappe.get_all(
+                "Item Barcode",
+                filters={"barcode": ["like", f"%{item}%"], "parenttype": "Item"},
+                pluck="parent",
+                distinct=True,
+            )
+            if barcode_items:
+                or_filters.append(["Item", "name", "in", barcode_items])
 
         items = frappe.get_all(
             "Item",
-            fields=["item_code", "item_name", "item_group"],
+            fields=["item_code", "item_name", "item_group", "stock_uom"],
             filters=filters,
             or_filters=or_filters,
             limit_page_length=limit,
             limit_start=offset
         )
+
+        # Fetch UOMs and barcodes for all returned items in two queries
+        item_codes = [i.item_code for i in items]
+        uom_map = {}
+        barcode_map = {}
+        if item_codes:
+            for row in frappe.get_all(
+                "UOM Conversion Detail",
+                filters={"parent": ["in", item_codes], "parenttype": "Item"},
+                fields=["parent", "uom"],
+                order_by="idx asc",
+            ):
+                uom_map.setdefault(row.parent, []).append(row.uom)
+
+            for row in frappe.get_all(
+                "Item Barcode",
+                filters={"parent": ["in", item_codes], "parenttype": "Item"},
+                fields=["parent", "barcode"],
+                order_by="idx asc",
+            ):
+                barcode_map.setdefault(row.parent, []).append(row.barcode)
+
+        for i in items:
+            uoms = uom_map.get(i.item_code, [])
+            if i.stock_uom and i.stock_uom not in uoms:
+                uoms.insert(0, i.stock_uom)
+            i["uom"] = uoms
+            i["barcode"] = barcode_map.get(i.item_code, [])
 
         return Response(
             json.dumps({"data": items}),

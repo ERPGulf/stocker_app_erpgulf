@@ -1,12 +1,56 @@
 # Copyright (c) 2025, asithara@htsqatar.com and contributors
 # For license information, please see license.txt
 
-# import frappe
 from frappe.model.document import Document
 
 
 class StockerStockEntries(Document):
-	pass
+	def validate(self):
+		self.set_last_physical_count_date()
+		self.set_difference()
+
+	def set_last_physical_count_date(self):
+		"""Date of the previous count of the same item in the same warehouse."""
+		self.last_physical_count_date = None
+		if not (self.item_code and self.warehouse):
+			return
+
+		filters = {
+			"item_code": self.item_code,
+			"warehouse": self.warehouse,
+			"date": ["<", self.date or now_datetime()],
+		}
+		if not self.is_new():
+			filters["name"] = ["!=", self.name]
+
+		previous = frappe.get_all(
+			"Stocker Stock Entries",
+			filters=filters,
+			fields=["date"],
+			order_by="date desc",
+			limit=1,
+		)
+		if previous:
+			self.last_physical_count_date = previous[0].date
+
+	def set_difference(self):
+		"""Difference = Physical Qty (in stock UOM) - System Qty.
+		Negative means shortage, positive means excess."""
+		if not self.item_code:
+			self.difference_qty = 0
+			self.difference_status = ""
+			return
+
+		_, physical_qty = normalize_to_default_uom(self.item_code, self.uom, self.qty)
+		difference = flt(physical_qty - flt(self.system_qty), 3)
+
+		self.difference_qty = difference
+		if difference < 0:
+			self.difference_status = "Shortage"
+		elif difference > 0:
+			self.difference_status = "Excess"
+		else:
+			self.difference_status = "Match"
 import json
 from frappe.utils import getdate, get_time, flt
 import frappe

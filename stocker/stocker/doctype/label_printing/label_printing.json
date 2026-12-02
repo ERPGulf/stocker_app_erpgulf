@@ -28,7 +28,7 @@
    "label": "Item Name English"
   },
   {
-   "fetch_from": "item_code.custom_name_arabic",
+   "fetch_from": "item_code.custom_item_name_arabic",
    "fieldname": "item_name_arabic",
    "fieldtype": "Data",
    "label": "Item Name Arabic"
@@ -65,7 +65,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-19 15:12:38.333741",
+ "modified": "2026-11-19 17:17:26.203419",
  "modified_by": "Administrator",
  "module": "Stocker",
  "name": "Label Printing",
