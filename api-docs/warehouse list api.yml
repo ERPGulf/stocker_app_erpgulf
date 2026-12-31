@@ -31,7 +31,8 @@ docs: |-
   Looks up an `Employee` by `employee_code`, reads that employee's `custom_stocker_warehouse`
   field (a custom field added on the Employee doctype, see
   [`custom_field.json`](../stocker/fixtures/custom_field.json)), and returns the matching
-  `Warehouse` record.
+  `Warehouse` record. The warehouse's direct child warehouses that are not disabled are returned
+  in `shelves` (an empty list if it has none).
 
   ### Parameters
   | Name | Location | Required | Description |
@@ -42,7 +43,14 @@ docs: |-
   ```json
   {
     "data": [
-      { "warehouse_id": "All Warehouses - M", "warehouse_name": "All Warehouses" }
+      {
+        "warehouse_id": "stock warehouse - MA",
+        "warehouse_name": "stock warehouse",
+        "shelves": [
+          { "shelf_id": "shelf 1 - MA", "shelf_name": "shelf 1" },
+          { "shelf_id": "shelf 2 - MA", "shelf_name": "shelf 2" }
+        ]
+      }
     ]
   }
   ```

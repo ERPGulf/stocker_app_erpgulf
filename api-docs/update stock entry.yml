@@ -34,6 +34,10 @@ docs: |-
   Loads a `Stocker Stock Entries` doc by `entry_id` and updates only the fields explicitly
   passed (any field left `None` is untouched), then saves.
 
+  ### Permission
+  The logged-in user needs **Write** permission on `Stocker Stock Entries`, set in ERPNext's
+  Role Permissions Manager. No role is hard-coded in the API.
+
   ### Parameters
   | Name | Required | Description |
   |---|---|---|
@@ -46,6 +50,7 @@ docs: |-
   | `uom` | No | New UOM. |
   | `qty` | No | New quantity. `difference_qty` / `difference_status` are recalculated on save. |
   | `difference_justification` | No | Reason for the difference between physical and system qty. |
+  | `period` | No | New period. Can't be empty. |
 
   ### Success response — `200`
   ```json
@@ -67,6 +72,11 @@ docs: |-
       "difference_justification": null
     }
   }
+  ```
+
+  ### Error response — `403`
+  ```json
+  { "status": "error", "message": "You do not have permission to edit this stock entry" }
   ```
 
   ### Error response — `500`

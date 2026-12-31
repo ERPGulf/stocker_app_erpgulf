@@ -31,8 +31,11 @@ docs: |-
   **Function:** [`list_stock_entries()`](../stocker/stocker/api.py#L284-L330)
 
   ### What it does
-  Lists `Stocker Stock Entries` records, optionally filtered by warehouse/item, or restricted to
-  today's entries. Ordered newest-first.
+  Lists the logged-in user's own `Stocker Stock Entries` records, optionally filtered by
+  warehouse/item, or restricted to today's entries. Ordered newest-first.
+
+  The user is taken from the token and matched to entries through the Employee's `User ID`.
+  If no Employee is linked to the user, `data` is an empty list.
 
   ### Parameters
   | Name | Required | Description |
