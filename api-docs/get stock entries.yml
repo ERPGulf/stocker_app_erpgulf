@@ -31,11 +31,13 @@ docs: |-
   **Function:** [`list_stock_entries()`](../stocker/stocker/api.py#L284-L330)
 
   ### What it does
-  Lists the logged-in user's own `Stocker Stock Entries` records, optionally filtered by
-  warehouse/item, or restricted to today's entries. Ordered newest-first.
+  Lists the `Stocker Stock Entries` records the logged-in user can see in ERPNext, optionally
+  filtered by warehouse/item, or restricted to today's entries. Ordered newest-first.
 
-  The user is taken from the token and matched to entries through the Employee's `User ID`.
-  If no Employee is linked to the user, `data` is an empty list.
+  ### Permission
+  Follows ERPNext, with no role hard-coded in the API. The user needs **Read** permission on
+  `Stocker Stock Entries` (Role Permissions Manager), and User Permissions also apply. For example,
+  a User Permission on their Employee limits a user to their own entries.
 
   ### Parameters
   | Name | Required | Description |
@@ -50,6 +52,7 @@ docs: |-
     "data": [
       {
         "entry_id": "ou6vuoqdor",
+        "employee": "HR-EMP-00002",
         "warehouse": "All Warehouses - M",
         "item_code": "ITEM-00351",
         "barcode": null,
@@ -60,6 +63,11 @@ docs: |-
       }
     ]
   }
+  ```
+
+  ### Error response — `403`
+  ```json
+  { "status": "error", "message": "You do not have permission to view stock entries" }
   ```
 
   ### Error response — `500`

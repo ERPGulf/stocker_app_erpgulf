@@ -365,19 +365,10 @@ from datetime import date
 @frappe.whitelist(allow_guest=False)
 def list_stock_entries(warehouse=None, item_code=None, today_only=False):
     """
-    Returns the logged-in user's Warehouse Stock Log entries, optionally filtered by warehouse, item_code, and today's date.
+    Returns the Stocker Stock Entries the logged-in user can see in ERPNext, optionally filtered by warehouse, item_code, and today's date.
     """
     try:
-        # Match on employee, not owner: older entries are all owned by Administrator
-        employees = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name")
-        if not employees:
-            return Response(
-                json.dumps({"data": []}),
-                status=200,
-                mimetype="application/json"
-            )
-
-        filters = {"employee": ["in", employees]}
+        filters = {}
         if warehouse:
             filters["warehouse"] = warehouse
         if item_code:
@@ -388,11 +379,13 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
             end = datetime.combine(date.today(), datetime.max.time())
             filters["date"] = ["between", [start, end]]
 
-        stock_entries = frappe.get_all(
+        # get_list applies role and user permissions, same as the ERPNext list
+        stock_entries = frappe.get_list(
             "Stocker Stock Entries",
             filters=filters,
             fields=[
                 "name as entry_id",
+                "employee",
                 "warehouse",
                 "item_code",
                 "barcode",
@@ -407,12 +400,20 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
                 "difference_justification",
                 "period"
             ],
-            order_by="date desc"
+            order_by="date desc",
+            limit_page_length=0
         )
 
         return Response(
             json.dumps({"data": stock_entries}, default=str),
             status=200,
+            mimetype="application/json"
+        )
+    except frappe.PermissionError:
+        frappe.clear_messages()
+        return Response(
+            json.dumps({"status": "error", "message": "You do not have permission to view stock entries"}),
+            status=403,
             mimetype="application/json"
         )
     except Exception as e:
