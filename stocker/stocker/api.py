@@ -193,7 +193,6 @@ def get_items(item_code=None, uom=None, barcode=None, warehouse=None):
 
 @frappe.whitelist(allow_guest=False)
 def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch=None, barcode=None, shelf=None, difference_justification=None, period=None):
-    # Must run before set_user below, which hides who is really calling
     period = resolve_period(period)
     if not period:
         return period_required_response()
@@ -202,7 +201,6 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
         date_only = getdate(date_time)
         time_only = date_time.split(" ")[1] if " " in date_time else "00:00:00"
 
-        frappe.set_user("Administrator")
         item_code = frappe.db.get_value("Item", {"name": item_id}, "name")
         if not item_code:
             return Response(
@@ -370,7 +368,7 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
     Returns the logged-in user's Warehouse Stock Log entries, optionally filtered by warehouse, item_code, and today's date.
     """
     try:
-        # Match on employee, not owner: create_stock_entry saves every entry as Administrator
+        # Match on employee, not owner: older entries are all owned by Administrator
         employees = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name")
         if not employees:
             return Response(
