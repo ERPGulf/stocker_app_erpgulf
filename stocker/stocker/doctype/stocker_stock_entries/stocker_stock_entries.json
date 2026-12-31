@@ -1,28 +1,31 @@
 {
  "actions": [],
  "allow_rename": 1,
- "autoname": "SSE-.YY.-.MM.-.#####",
- "creation": "2025-08-18 09:23:05.197751",
+ "autoname": "SSE-.#####",
+ "creation": "2026-12-28 16:50:34.495341",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "employee",
-  "warehouse",
-  "barcode",
+  "branch",
   "column_break_bkqo",
+  "warehouse",
+  "period",
+  "data_tkrs",
+  "column_break_bbfi",
   "date",
   "shelf",
-  "branch",
-  "data_tkrs",
+  "stock_reconciliation",
   "section_break_llsm",
   "item_code",
-  "uom",
-  "valuation_rate",
-  "column_break_iiai",
   "qty",
+  "column_break_iiai",
+  "uom",
   "system_qty",
   "last_physical_count_date",
-  "stock_reconciliation",
+  "column_break_gsig",
+  "barcode",
+  "valuation_rate",
   "section_break_difference",
   "difference_qty",
   "difference_status",
@@ -50,6 +53,14 @@
    "fieldname": "date",
    "fieldtype": "Datetime",
    "label": "Date"
+  },
+  {
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Period",
+   "options": "Stock Count Period"
   },
   {
    "fieldname": "item_code",
@@ -154,12 +165,20 @@
    "fieldname": "difference_justification",
    "fieldtype": "Small Text",
    "label": "Difference Justification"
+  },
+  {
+   "fieldname": "column_break_bbfi",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_gsig",
+   "fieldtype": "Column Break"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-26 13:12:19.458607",
+ "modified": "2026-12-31 15:01:45.698984",
  "modified_by": "Administrator",
  "module": "Stocker",
  "name": "Stocker Stock Entries",

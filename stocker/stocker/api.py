@@ -19,10 +19,64 @@ from frappe.utils import getdate, get_time, flt, now_datetime
 
 from frappe.utils import cint
 
+from stocker.stocker.doctype.stocker_stock_entries.stocker_stock_entries import (
+    AlreadyCountedError,
+    already_counted_message,
+    get_existing_count,
+)
+
+
+def period_required_response():
+    return Response(
+        json.dumps({"status": "error", "message": "Period is required"}),
+        status=400,
+        mimetype="application/json"
+    )
+
+
+def can_change_period():
+    """Only users who can edit Stocker Stock Setting may pick another period."""
+    return "System Manager" in frappe.get_roles()
+
+
+def get_default_period():
+    """Default Period from Stocker Stock Setting, or None if it is unset or inactive."""
+    period = frappe.db.get_single_value("Stocker Stock Setting", "default_period")
+    if period and frappe.db.get_value("Stock Count Period", period, "is_active"):
+        return period
+    return None
+
+
+def resolve_period(period=None):
+    """
+    Period to record a new count under. The default always applies, except that
+    a System Manager may send another one. With no default, the sent period is used.
+    """
+    period = (period or "").strip()
+    default_period = get_default_period()
+    if default_period and not (period and can_change_period()):
+        return default_period
+    return period
+
+
+def already_counted_response(item_code, warehouse, period, exclude=None):
+    """409 with the count already recorded for this item, warehouse and period."""
+    frappe.db.rollback()
+    existing = get_existing_count(item_code, warehouse, period, exclude)
+    return Response(
+        json.dumps({
+            "status": "already_counted",
+            "message": already_counted_message(existing) if existing else "Item is already counted for this period",
+            "data": existing
+        }, default=str),
+        status=409,
+        mimetype="application/json"
+    )
+
 @frappe.whitelist(allow_guest=True)
 def warehouse_list(employee_code=None):
     """
-    Returns a list of warehouses.
+    Returns the employee's warehouse, with its child warehouses as shelves.
     """
     try:
 
@@ -37,6 +91,14 @@ def warehouse_list(employee_code=None):
             ],
             filters={"name": warehouse_name},
         )
+
+        for warehouse in warehouse_list:
+            warehouse["shelves"] = frappe.get_all(
+                "Warehouse",
+                fields=["name as shelf_id", "warehouse_name as shelf_name"],
+                filters={"parent_warehouse": warehouse.warehouse_id, "disabled": 0},
+                order_by="warehouse_name asc",
+            )
 
 
         return Response(
@@ -110,7 +172,8 @@ def get_items(item_code=None, uom=None, barcode=None, warehouse=None):
             "item_name": item.item_name,
             "uom": uom,
             "total_qty": total_qty,
-            "shelf_qty": total_qty
+            "shelf_qty": total_qty,
+            "default_period": get_default_period()
         }
 
         return Response(
@@ -128,8 +191,13 @@ def get_items(item_code=None, uom=None, barcode=None, warehouse=None):
         )
 
 
-@frappe.whitelist(allow_guest=True)
-def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch=None, barcode=None, shelf=None, difference_justification=None):
+@frappe.whitelist(allow_guest=False)
+def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch=None, barcode=None, shelf=None, difference_justification=None, period=None):
+    # Must run before set_user below, which hides who is really calling
+    period = resolve_period(period)
+    if not period:
+        return period_required_response()
+
     try:
         date_only = getdate(date_time)
         time_only = date_time.split(" ")[1] if " " in date_time else "00:00:00"
@@ -207,7 +275,8 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
             "system_qty": system_qty,
             "valuation_rate": flt(bin_val_rate),
             "employee": employee,
-            "difference_justification": difference_justification
+            "difference_justification": difference_justification,
+            "period": period
         })
         doc.insert(ignore_permissions=True)
         frappe.db.commit()
@@ -272,6 +341,7 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
             "difference_qty": doc.difference_qty,
             "difference_status": doc.difference_status,
             "difference_justification": doc.difference_justification,
+            "period": doc.period,
             "stock_reconciliation": 1 if (live_reconciliation == 1 and bin_val_rate) else 0
         }
         return Response(
@@ -280,6 +350,8 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
             mimetype="application/json"
         )
 
+    except AlreadyCountedError:
+        return already_counted_response(item_code, warehouse, period)
     except Exception as e:
         frappe.log_error(frappe.get_traceback(), "create_stock_entry Error")
         return Response(
@@ -292,15 +364,22 @@ def create_stock_entry(item_id, date_time, warehouse, uom, qty, employee, branch
 
 from datetime import date
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=False)
 def list_stock_entries(warehouse=None, item_code=None, today_only=False):
     """
-    Returns a list of Warehouse Stock Log entries, optionally filtered by warehouse, item_code, and today's date.
+    Returns the logged-in user's Warehouse Stock Log entries, optionally filtered by warehouse, item_code, and today's date.
     """
-
-
     try:
-        filters = {}
+        # Match on employee, not owner: create_stock_entry saves every entry as Administrator
+        employees = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name")
+        if not employees:
+            return Response(
+                json.dumps({"data": []}),
+                status=200,
+                mimetype="application/json"
+            )
+
+        filters = {"employee": ["in", employees]}
         if warehouse:
             filters["warehouse"] = warehouse
         if item_code:
@@ -327,7 +406,8 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
                 "last_physical_count_date",
                 "difference_qty",
                 "difference_status",
-                "difference_justification"
+                "difference_justification",
+                "period"
             ],
             order_by="date desc"
         )
@@ -350,12 +430,18 @@ def list_stock_entries(warehouse=None, item_code=None, today_only=False):
 
 
 @frappe.whitelist(allow_guest=True)
-def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=None, item_code=None, uom=None, qty=None, difference_justification=None):
+def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=None, item_code=None, uom=None, qty=None, difference_justification=None, period=None):
     """
     Updates a Warehouse Stock Log entry by entry_id.
     """
+    # Leaving period out keeps the current one; it can't be cleared
+    if period is not None and not period.strip():
+        return period_required_response()
+
     try:
         doc = frappe.get_doc("Stocker Stock Entries", entry_id)
+        # Who may edit is set in Role Permissions Manager, not here
+        doc.check_permission("write")
         if warehouse is not None:
             doc.warehouse = warehouse
         if barcode is not None:
@@ -372,8 +458,10 @@ def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=
             doc.qty = qty
         if difference_justification is not None:
             doc.difference_justification = difference_justification
+        if period is not None:
+            doc.period = period
 
-        doc.save(ignore_permissions=True)
+        doc.save()
         frappe.db.commit()
 
         data = {
@@ -390,13 +478,24 @@ def update_stock_entry(entry_id, warehouse=None, barcode=None, shelf=None, date=
             "last_physical_count_date": doc.last_physical_count_date,
             "difference_qty": doc.difference_qty,
             "difference_status": doc.difference_status,
-            "difference_justification": doc.difference_justification
+            "difference_justification": doc.difference_justification,
+            "period": doc.period
         }
         return Response(
             json.dumps({"data": data}, default=str),
             status=200,
             mimetype="application/json"
         )
+    except frappe.PermissionError:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return Response(
+            json.dumps({"status": "error", "message": "You do not have permission to edit this stock entry"}),
+            status=403,
+            mimetype="application/json"
+        )
+    except AlreadyCountedError:
+        return already_counted_response(doc.item_code, doc.warehouse, doc.period, exclude=doc.name)
     except Exception as e:
         frappe.log_error(frappe.get_traceback(), "update_stock_entry API Error")
         return Response(
@@ -1046,7 +1145,11 @@ def create_stock_reconciliation_doc(entries):
 
 @frappe.whitelist(allow_guest=True)
 def get_stock(item_code, warehouse, to):
-    return frappe.db.sql(
+    """
+    System qty and valuation rate of an item in a warehouse as of `to`,
+    with the default stock count period.
+    """
+    stock = frappe.db.sql(
         """
         SELECT qty_after_transaction, valuation_rate
         FROM `tabStock Ledger Entry`
@@ -1058,4 +1161,10 @@ def get_stock(item_code, warehouse, to):
         (item_code, warehouse, to),
         as_dict=True
     )
+    # No stock history still needs a row, so the app always gets the period
+    if not stock:
+        stock = [frappe._dict(qty_after_transaction=0, valuation_rate=0)]
+
+    stock[0]["default_period"] = get_default_period()
+    return stock
 

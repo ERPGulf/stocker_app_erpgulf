@@ -2,6 +2,11 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on("Stocker Stock Entries", {
+	setup(frm) {
+		// Only offer active periods
+		frm.set_query("period", () => ({ filters: { is_active: 1 } }));
+	},
+
 	refresh(frm) {
 		// Show Shortage / Excess / Match tag in the form header
 		if (frm.is_new() || !frm.doc.difference_status) return;

@@ -74,6 +74,7 @@ docs: |
   | `barcode` | No | Barcode scanned for this entry. |
   | `shelf` | No | Shelf location. |
   | `difference_justification` | No | Reason for the difference between physical and system qty (e.g. damaged, misplaced). |
+  | `period` | Only if no default is set | Stock count period. The Default Period in `Stocker Stock Setting` is always used, even if another value is sent, unless the user is a System Manager. The response returns the period actually saved. |
 
   ### Calculated fields
   Set automatically when the entry is saved (they are not parameters):
@@ -108,6 +109,8 @@ docs: |
   ```
 
   ### Error responses
+  - `400` — `{"status": "error", "message": "Period is required"}` (no default set and none sent).
+  - `409` — `status` is `already_counted`: the item is already counted in this warehouse for this period.
   - `404` — `{"status": "error", "message": "Item with name '<item_id>' does not exist."}`
   - `500` — any other exception (also logged via `frappe.log_error` under
     `"create_stock_entry Error"`).

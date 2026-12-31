@@ -1,13 +1,61 @@
 # Copyright (c) 2025, asithara@htsqatar.com and contributors
 # For license information, please see license.txt
 
+import frappe
+from frappe import _
 from frappe.model.document import Document
+
+
+class AlreadyCountedError(frappe.ValidationError):
+	pass
+
+
+def get_existing_count(item_code, warehouse, period, exclude=None):
+	"""Entry that already counts this item in this warehouse for this period, if any."""
+	if not (item_code and warehouse and period):
+		return None
+
+	# Lock the period so two counts sent at the same moment can't both pass
+	frappe.db.get_value("Stock Count Period", period, "name", for_update=True)
+	filters = {"item_code": item_code, "warehouse": warehouse, "period": period}
+	if exclude:
+		filters["name"] = ["!=", exclude]
+	return frappe.db.get_value(
+		"Stocker Stock Entries",
+		filters,
+		["name", "item_code", "warehouse", "period", "qty", "uom", "date", "employee", "shelf"],
+		as_dict=True,
+		for_update=True,
+	)
+
+
+def already_counted_message(existing):
+	return _("Item {0} is already counted in {1} for period {2}. Physical Qty: {3} {4} ({5})").format(
+		existing.item_code,
+		existing.warehouse,
+		existing.period,
+		existing.qty,
+		existing.uom or "",
+		existing.name,
+	)
 
 
 class StockerStockEntries(Document):
 	def validate(self):
+		self.validate_already_counted()
 		self.set_last_physical_count_date()
 		self.set_difference()
+
+	def validate_already_counted(self):
+		"""An item can be counted only once per warehouse and period."""
+		if not self.is_new() and not any(
+			self.has_value_changed(field) for field in ("item_code", "warehouse", "period")
+		):
+			return
+
+		existing = get_existing_count(self.item_code, self.warehouse, self.period, exclude=self.name)
+		if existing:
+			frappe.throw(already_counted_message(existing), AlreadyCountedError)
 
 	def set_last_physical_count_date(self):
 		"""Date of the previous count of the same item in the same warehouse."""
